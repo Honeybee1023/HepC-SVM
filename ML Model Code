@@ -132,11 +132,9 @@ head(HCV)
 summary(HCV)
 ```
 
-*Should we also do some feature scaling??*
 
 
-(*Any other descriptive statistics I need? Mean, med, stdv of each feature, etc.? Or will that be too much*)
-   e.g. histograms for each var (One OG histogram vs overlay across 4 types of outcomes), corr matrices/plots, pairs plots, outliers/boxplots, etc.
+
    
 Step 2: Exploratory Data Analysis
   2.1 Correlation plots
@@ -353,7 +351,7 @@ prop.table(table(test$Category))
 ```
 
   3.1 Basic regression (Logistical Regression but I try to figure out a way to use it for multiple outcomes)
-    3.1.1 Linear regression, except round to nearest integer *(silly but I tried it for fun, ofc it failed but why did it fail so bad)*
+    3.1.1 Linear regression, except round to nearest integer *(silly but I tried it for fun)*
 ```{r}
 #HCV$Category=as.numeric(HCV$Category) #Make Category numeric for now because of the funny rounding strat
 
@@ -381,9 +379,8 @@ cm_mlr
 ```
 
   
-  3.1.3 LDA/QDA (*Should I also check out naive Bayes*)
-    *Question: Tbh it's becoming more and more obvious that the small amount of 1,2,3 in test data might skew proper testing. Should I try to fix this somehow? Make more test and less train?*
-    *Also, why are there more 1,2,3's for the reference values here?*
+  3.1.3 LDA/QDA 
+
 ```{r}
 model_lda = lda(Category~., data=train)
 
@@ -406,7 +403,7 @@ cm_knn = confusionMatrix(predict_knn, test$Category)
 cm_knn
 ```
     3.2.1 Fine tuning kNN model
-    *Question: Why does this keep changing if I rerun it a bunch of times??*
+
 ```{r}
 acc_test <- numeric()
 
@@ -426,7 +423,7 @@ paste("Optimal number of k is", opt_k$k, "(accuracy :", opt_k$cnt,") in KNN")
 qplot(k, cnt, data=acc, main = "Accuracy With Varying K (KNN)", xlab="Number of Neighbors(k)",ylab="Accuracy", geom=c("point", "line"))
 ```
     Fine tuned kNN model:
-    *Why is this not giving the same accuracy as what I tested above?*
+
 ```{r}
 predict_knn = knn(train[,-1], test[,-1], cl = train$Category, k=opt_k$k)
 cm_knn = confusionMatrix(predict_knn, test$Category)
@@ -443,7 +440,7 @@ cm_svm = confusionMatrix(predict_svm, test$Category)
 cm_svm
 ```
     3.3.1 Fine tuning SVM model
-    *How can I paste the subtitle in?*
+
 ```{r}
 gamma <- seq(0,0.1,0.005)
 cost <- 2^(0:5)
@@ -481,7 +478,7 @@ qplot(p, cnt, data=acc, xlab="Number of Parameters",ylab="Accuracy", geom=c("poi
 ```
   
   3.4 Decision Tree
-    *To-do(?): Do decision trees need tuning?*
+
 ```{r}
 model_dt <- rpart(Category~., data = train, method = "anova", control = rpart.control(minsplit = 2, cp=0.001))
 
@@ -492,7 +489,7 @@ cm_dt
 ```
   
   3.5 Random Forest
-  *To-do(?): Do random forests need tuning?*
+
 ```{r}
 
 model_rf = randomForest(Category~., data=train, ntree=500, proximity=T, importance=T)
@@ -502,11 +499,11 @@ predict_rf = predict(model_rf, test[,-1])
 cm_rf = confusionMatrix(predict_rf, test$Category)
 cm_rf
 ```
-  *Also try a gradient boosting or naive bayes if you have the time*
+
   
   
 Step 4: Choosing the best model
-  4.1 Just pick the one with highest accuracy for the given training/test sets (noooo fourfold plots dont work bec I have 4 categories instead of 2)
+  4.1 Pick the one with highest accuracy for the given training/test sets
 ```{r}
 # col <- c("#ed3b3b", "#0099ff")
 # #par(mfrow=c(3,4))
@@ -530,7 +527,6 @@ mosaic(cm_mlr$table, shade=TRUE, main = "A Mosaic Plot")
 
   4.2 Testing all models using K-fold cross validation (k=10)
     *Remember to update with fine-tuned models here*
-    *Help what in the world happened here, why am I getting all NAs, and the vars aren't even printing in-loop*
 ```{r}
 HCV_copy <- HCV[sample(nrow(HCV)),]
 folds <- cut(seq(1,nrow(HCV_copy)),breaks=10,labels=FALSE)
@@ -602,3 +598,4 @@ Add a new chunk by clicking the *Insert Chunk* button on the toolbar or by press
 When you save the notebook, an HTML file containing the code and output will be saved alongside it (click the *Preview* button or press *Ctrl+Shift+K* to preview the HTML file).
 
 The preview shows you a rendered HTML copy of the contents of the editor. Consequently, unlike *Knit*, *Preview* does not run any R code chunks. Instead, the output of the chunk when it was last run in the editor is displayed.
+
