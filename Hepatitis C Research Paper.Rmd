@@ -1,0 +1,604 @@
+---
+title: "Stats Research"
+output: html_notebook
+---
+
+This is an [R Markdown](http://rmarkdown.rstudio.com) Notebook. When you execute code within the notebook, the results appear beneath the code. 
+
+Try executing this chunk by clicking the *Run* button within the chunk or by placing your cursor inside it and pressing *Ctrl+Shift+Enter*. 
+
+
+Step 0: Importing relevant libraries
+```{r}
+library(caret) #Splitting test vs train data,  confusion matrix, CV calculations
+library(tidyverse) #ggplot and dplyr
+library(tree) #for tree based models
+library(rpart) #for decision tree model
+library(randomForest) #for the random forest model
+library(nnet) #for multinom function for logistic regression
+library(MASS) #for regression models
+library(e1071) #SVM
+library(class) #for kNN
+library(ggplot2) #graphics
+library(GGally) #more graphics
+library(vcd) #for mosaic plot
+library(corrplot) #for correlation plots
+library(ggcorrplot) #lol I wanted to experiment with diff types of graphics
+library(gridExtra) #Multiple plot in single grip space
+```
+
+
+Step 1: Data
+
+  1.1: Read in data
+    1.1.0 Remove "X" column along the way since it's just a label
+```{r}
+data=read.csv(file = "C:/Users/honja/Downloads/HepatitisCdata.csv", header = TRUE)
+data = subset(data, select = -c(X))
+summary(data)
+head(data)
+```
+
+  1.2: Encoding some columns
+    1.2.1 Renaming the Category column so that the variables are just 0,1,2,3  (0s removed)
+    1.2.2 Renaming f sex as 0, m sex as 1
+
+```{r}
+table(data$Category)
+data <- data %>% mutate (Category= ifelse(Category == "0=Blood Donor", 0,
+ifelse(Category== "0s=suspect Blood Donor", 4, #Will remove this later
+ifelse(Category== "1=Hepatitis", 1,
+ifelse(Category== "2=Fibrosis", 2, 3)))))
+table(data$Category)
+
+
+table(data$Sex)
+data <- data %>% mutate(Sex = ifelse(Sex == "f", 0, 1))
+table(data$Sex)
+
+summary(data)
+```
+
+  1.3 Cleaning up NA's
+    Method: Just remove all rows with any NA value.  
+      (Reason: 1. Instances with missing values are arbitrary/follow same distrib. as full dataset 2. Only 4% of dataset removed)
+```{r}
+missing = data[!complete.cases(data), ]
+
+table(data$Category)
+table(missing$Category)
+
+table(data$Sex)
+table(missing$Sex)
+
+mat=matrix(c(238, 377, 12, 14), ncol=2, byrow=TRUE)
+colnames(mat) = c('female','male')
+rownames(mat) <- c('full dataset','incomplete instances only')
+as.table(mat)
+
+# stripchart(list("Full Dataset"=data$Sex, "Incomplete Instances"=missing$Sex), main="Sex in incomplete instances vs full dataset",
+#            xlab="Age", ylab="Dataset", method="jitter", col=c("orange","red"), pch=16)
+stripchart(list("Full Dataset"=data$Age, "Incomplete Instances"=missing$Age), main="Age in incomplete instances vs full dataset",
+           xlab="Age", ylab="Dataset", method="jitter", col=c("orange","red"), pch=16)
+stripchart(list("Full Dataset"=data$ALB, "Incomplete Instances"=missing$ALB), main="ALB in incomplete instances vs full dataset",
+           xlab="ALB", ylab="Dataset", method="jitter", col=c("orange","red"), pch=16)
+stripchart(list("Full Dataset"=data$ALT, "Incomplete Instances"=missing$ALT), main="ALT in incomplete instances vs full dataset",
+           xlab="ALT", ylab="Dataset", method="jitter", col=c("orange","red"), pch=16)
+stripchart(list("Full Dataset"=data$AST, "Incomplete Instances"=missing$AST), main="AST in incomplete instances vs full dataset",
+           xlab="AST", ylab="Dataset", method="jitter", col=c("orange","red"), pch=16)
+stripchart(list("Full Dataset"=data$BIL, "Incomplete Instances"=missing$BIL), main="BIL in incomplete instances vs full dataset",
+           xlab="BIL", ylab="Dataset", method="jitter", col=c("orange","red"), pch=16)
+stripchart(list("Full Dataset"=data$CHE, "Incomplete Instances"=missing$CHE), main="CHE in incomplete instances vs full dataset",
+           xlab="CHE", ylab="Dataset", method="jitter", col=c("orange","red"), pch=16)
+stripchart(list("Full Dataset"=data$CREA, "Incomplete Instances"=missing$CREA), main="CREA in incomplete instances vs full dataset",
+           xlab="CREA", ylab="Dataset", method="jitter", col=c("orange","red"), pch=16)
+stripchart(list("Full Dataset"=data$GGT, "Incomplete Instances"=missing$GGT), main="GGT in incomplete instances vs full dataset",
+           xlab="GGT", ylab="Dataset", method="jitter", col=c("orange","red"), pch=16)
+stripchart(list("Full Dataset"=data$PROT, "Incomplete Instances"=missing$PROT), main="PROT in incomplete instances vs full dataset",
+           xlab="PROT", ylab="Dataset", method="jitter", col=c("orange","red"), pch=16)
+```
+
+      Removing the NA's:
+```{r}
+dim(data)
+summary(is.na(data)==TRUE)
+
+#data[!complete.cases(data), ]
+
+data_clean = na.omit(data)
+
+dim(data_clean)
+summary(is.na(data_clean)==TRUE)
+```
+  
+  1.4 Doing something about the 0s (suspected donor) category
+    Method: Just remove this catogory
+      (Reason: Only 7 suspected blood donors anyways - won't take too much away from data)
+```{r}
+HCV = data_clean[!data_clean$Category==4,]
+HCV=droplevels(HCV)
+
+data$Sex=as.factor(data$Sex)
+HCV_Numeric_Cat = HCV   #We are going to use this for functions that require numeric values for the category column
+data$Category=as.factor(data$Category)
+
+summary(HCV_Numeric_Cat)
+summary(HCV)
+```
+
+  HCV will be the final data frame that we will use for the remainder of this study
+```{r}
+head(HCV)
+summary(HCV)
+```
+
+*Should we also do some feature scaling??*
+
+
+(*Any other descriptive statistics I need? Mean, med, stdv of each feature, etc.? Or will that be too much*)
+   e.g. histograms for each var (One OG histogram vs overlay across 4 types of outcomes), corr matrices/plots, pairs plots, outliers/boxplots, etc.
+   
+Step 2: Exploratory Data Analysis
+  2.1 Correlation plots
+```{r}
+summary(HCV)
+HCV$Category=as.numeric(HCV$Category)
+HCV$Sex=as.numeric(HCV$Sex)
+cor(HCV[, c("Category", "Sex", "Age", "ALB", "ALP", "ALT", "AST", "BIL", "CHE", "CHOL", "CREA", "GGT", "PROT")])
+```
+  *Control vars vs predictors, can keep sex, etc. in model as a control var and just explain it's there to avoid confounding*
+```{r}
+summary(HCV)
+corr<-round(cor(HCV_Numeric_Cat[, c("Category", "Sex", "Age", "ALB", "ALP", "ALT", "AST", "BIL", "CHE", "CHOL", "CREA", "GGT", "PROT")]),1)
+ggcorrplot(corr, hc.order = TRUE, 
+           #type = "lower", (uncomment this if you only want bottom half)
+           lab = TRUE, 
+           lab_size = 3, 
+           method="circle", 
+           colors = c("red", "white", "green"), 
+           title="Correlogram of Hepatitis C data", 
+           ggtheme=theme_bw)
+corrplot(corr)
+#Variations
+corrplot::corrplot(corr, type = "lower", method = "number")
+corrplot::corrplot(corr, type = "lower", method = "pie")
+```
+
+  2.2 Histograms
+    Diagnosis Distribution
+```{r}
+summary(HCV)
+ggplot(HCV, aes(Category, fill = Category)) + 
+  geom_bar() +
+  theme_bw() +
+  labs(title = "Hepatitis C Classification", x = "Diagnosis") +
+  theme(plot.title = element_text(hjust = 0.5))
+```
+    Histogram for each single variable
+```{r}
+dx <- as.factor(HCV$Category)
+sex <- as.factor(HCV$Sex)
+age <- HCV$Age
+
+##Plots
+
+ggplot(HCV, aes(x= sex, fill= dx))+
+geom_bar()+
+  labs(title = "diagnosis by sex") + 
+  theme(axis.text=element_text(size=30),
+        axis.title=element_text(size=30,face="bold"),
+        title=element_text(size=30,face="bold"))
+
+ggplot(HCV, aes(x = age, fill = factor(dx))) +
+  geom_histogram(binwidth = 5, alpha = 0.5) +
+  labs(title = "age distribution",
+       x = "Age", y = "Frequency",
+       fill = "dx") + 
+  theme(axis.text=element_text(size=30),
+        axis.title=element_text(size=30,face="bold"),
+        title=element_text(size=30,face="bold"))
+
+ggplot(HCV, aes(x = ALB, fill = factor(dx))) +
+  geom_histogram(binwidth = 5, alpha = 0.5) +
+  labs(title = "ALB distribution",
+       x = "ALB", y = "Frequency",
+       fill = "dx") + 
+  theme(axis.text=element_text(size=30),
+        axis.title=element_text(size=30,face="bold"),
+        title=element_text(size=30,face="bold"))
+
+ggplot(HCV, aes(x = ALP, fill = factor(dx))) +
+  geom_histogram(binwidth = 5, alpha = 0.5) +
+  labs(title = "ALP distribution",
+       x = "ALP", y = "Frequency",
+       fill = "dx") + 
+  theme(axis.text=element_text(size=30),
+        axis.title=element_text(size=30,face="bold"),
+        title=element_text(size=30,face="bold"))
+
+ggplot(HCV, aes(x = AST, fill = factor(dx))) +
+  geom_histogram(binwidth = 5, alpha = 0.5) +
+  labs(title = "AST distribution",
+       x = "AST", y = "Frequency",
+       fill = "dx") + 
+  theme(axis.text=element_text(size=30),
+        axis.title=element_text(size=30,face="bold"),
+        title=element_text(size=30,face="bold"))
+
+ggplot(HCV, aes(x = BIL, fill = factor(dx))) +
+  geom_histogram(binwidth = 5, alpha = 0.5) +
+  labs(title = "Bilirubin distribution",
+       x = "Bilirubin", y = "Frequency",
+       fill = "dx") + 
+  theme(axis.text=element_text(size=30),
+        axis.title=element_text(size=30,face="bold"),
+        title=element_text(size=30,face="bold"))
+
+ggplot(HCV, aes(x = CHOL, fill = factor(dx))) +
+  geom_histogram(binwidth = 5, alpha = 0.5) +
+  labs(title = "Cholesterol distribution",
+       x = "Cholesterol", y = "Frequency",
+       fill = "dx") + 
+  theme(axis.text=element_text(size=30),
+        axis.title=element_text(size=30,face="bold"),
+        title=element_text(size=30,face="bold"))
+
+ggplot(HCV, aes(x = CREA, fill = factor(dx))) +
+  geom_histogram(binwidth = 5, alpha = 0.5) +
+  labs(title = "Creatinine distribution",
+       x = "Creatinine", y = "Frequency",
+       fill = "dx") + 
+  theme(axis.text=element_text(size=30),
+        axis.title=element_text(size=30,face="bold"),
+        title=element_text(size=30,face="bold"))
+
+ggplot(HCV, aes(x = GGT, fill = factor(dx))) +
+  geom_histogram(binwidth = 5, alpha = 0.5) +
+  labs(title = "GGT distribution",
+       x = "GGT", y = "Frequency",
+       fill = "dx") + 
+  theme(axis.text=element_text(size=30),
+        axis.title=element_text(size=30,face="bold"),
+        title=element_text(size=30,face="bold"))
+
+ggplot(HCV, aes(x = PROT, fill = factor(dx))) +
+  geom_histogram(binwidth = 5, alpha = 0.5) +
+  labs(title = "Protein distribution",
+       x = "Protein", y = "Frequency",
+       fill = "Diagnosis") + 
+  theme(axis.text=element_text(size=30),
+        axis.title=element_text(size=30,face="bold"),
+        title=element_text(size=30,face="bold"))
+```
+```{r}
+ggplot(HCV, aes(x = age, fill = factor(dx))) +
+  geom_histogram(binwidth = 5, alpha = 0.5) +
+  labs(title = "age distribution",
+       x = "Age", y = "Frequency",
+       fill = "dx")
+```
+
+```{r fig.align="center", echo = FALSE,fig.width = 20}
+
+HCV$Category=as.factor(HCV$Category)
+
+ggpairs(HCV, aes(color=HCV$Category, alpha=0.75), lower=list(continuous="smooth"))+ theme_bw()+
+
+labs(title="Correlation Plot of Variance(HCV)")+
+
+theme(plot.title=element_text(face='bold',color='black',hjust=0.5,size=12))
+```
+
+
+```{r}
+# bivar_graph <- function(bivar_name, bivar, data, output_var) {
+#   
+#   g_1 <- ggplot(data = data, aes(x = bivar, fill = output_var)) +
+#           geom_bar(stat='count', position='dodge') +
+#           theme_bw() +
+#           labs( title = paste(bivar_name,"- Hepatitis", sep =" "), x = bivar_name) +
+#           theme(plot.title = element_text(hjust = 0.5))
+#    
+#   plot(g_1)
+# }
+# 
+# for (x in 1:(ncol(HCV)-1)) {
+#   bivar_graph(bivar_name = names(HCV)[x], bivar = HCV[,x], data = HCV, output_var = HCV[,'Category'])
+# }
+# 
+# 
+# box_plot <- function(bivar_name, bivar, data, output_var) {
+#   
+#   g_1 <- ggplot(data = data, aes(y = bivar, fill = output_var)) +
+#           geom_boxplot() +
+#           theme_bw() +
+#           labs( title = paste(bivar_name,"Outlier Detection", sep =" "), y = bivar_name) +
+#           theme(plot.title = element_text(hjust = 0.5))
+#    
+#   plot(g_1)
+# }
+
+# ggplot(HCV, aes(Category, Age)) +
+#     geom_violin(aes(fill = Category), alpha = 0.5) +
+#     geom_jitter(alpha = 0.5, size = 0.6) +
+#     geom_boxplot(aes(fill = Category), alpha = 0.2) +
+#     scale_fill_brewer(palette = "Set1", direction = -1) +
+#     xlab("")
+# 
+# for (x in 1:(ncol(HCV)-1)) {
+#   ggplot(HCV, aes(Category, x)) +
+#     geom_violin(aes(fill = Category), alpha = 0.5) +
+#     geom_jitter(alpha = 0.5, size = 0.6) +
+#     geom_boxplot(aes(fill = Category), alpha = 0.2) +
+#     scale_fill_brewer(palette = "Set1", direction = -1) +
+#     xlab("")
+#   #box_plot(bivar_name = names(HCV)[x], bivar = HCV[,x], data = HCV, output_var = HCV[,'Category'])
+# }
+```
+
+
+Step 3: ML Models
+  3.0 Splitting into test and training sets
+```{r}
+set.seed(123)
+HCV$Category=as.factor(HCV$Category)
+
+partition <- caret::createDataPartition(y = HCV$Category, times = 1, p = 0.7, list = FALSE)
+train <- HCV[partition,]
+test <- HCV[-partition,]
+
+print (paste(nrow(train), "train +", nrow(test), "test"))
+prop.table(table(train$Category))
+prop.table(table(test$Category))
+```
+
+  3.1 Basic regression (Logistical Regression but I try to figure out a way to use it for multiple outcomes)
+    3.1.1 Linear regression, except round to nearest integer *(silly but I tried it for fun, ofc it failed but why did it fail so bad)*
+```{r}
+#HCV$Category=as.numeric(HCV$Category) #Make Category numeric for now because of the funny rounding strat
+
+model_lm = lm(Category~., data=train)
+
+predict_lm = as.factor(round(as.numeric(predict(model_lm, test))))
+
+table(predict_lm, test$Category)
+#cm_lm = confusionMatrix(predict_lm, test$Category)
+#cm_lm
+```
+
+  
+  
+  3.1.2 Multinomial Logistic Regression (Logistic Regression but for multiple outcomes)
+```{r}
+HCV$Category=as.factor(HCV$Category)  #Turning category into factor for remaining classification models
+
+model_mlr = multinom(Category~., data=train)
+
+predict_mlr = predict(model_mlr, test[,-1])
+
+cm_mlr = confusionMatrix(predict_mlr, test$Category)
+cm_mlr
+```
+
+  
+  3.1.3 LDA/QDA (*Should I also check out naive Bayes*)
+    *Question: Tbh it's becoming more and more obvious that the small amount of 1,2,3 in test data might skew proper testing. Should I try to fix this somehow? Make more test and less train?*
+    *Also, why are there more 1,2,3's for the reference values here?*
+```{r}
+model_lda = lda(Category~., data=train)
+
+predict_lda = predict(model_lda, data=test[,-1])
+
+cm_lda = confusionMatrix(predict_lda$class, train$Category)
+cm_lda
+
+#QDA commented out because too little data means QDA doesn't work
+# model_qda = qda(Category~., data=train)
+# predict_qda = predict(model_qda, data=test)
+# confusionMatrix(predict_qda$class, train$Category)
+```
+
+  
+  3.2 kNN (k Nearest Neighbours)
+```{r}
+predict_knn = knn(train[,-1], test[,-1], cl = train$Category, k=5)
+cm_knn = confusionMatrix(predict_knn, test$Category)
+cm_knn
+```
+    3.2.1 Fine tuning kNN model
+    *Question: Why does this keep changing if I rerun it a bunch of times??*
+```{r}
+acc_test <- numeric()
+
+for(i in 1:30){
+
+    predict <- knn(train[,-1], test[,-1], cl = train$Category, k=i)
+
+    acc_test <- c(acc_test,mean(predict==test[,1]))
+}
+
+acc <- data.frame(k= seq(1,30), cnt = acc_test)
+
+opt_k <- subset(acc, cnt==max(cnt))[1,]
+
+paste("Optimal number of k is", opt_k$k, "(accuracy :", opt_k$cnt,") in KNN")
+
+qplot(k, cnt, data=acc, main = "Accuracy With Varying K (KNN)", xlab="Number of Neighbors(k)",ylab="Accuracy", geom=c("point", "line"))
+```
+    Fine tuned kNN model:
+    *Why is this not giving the same accuracy as what I tested above?*
+```{r}
+predict_knn = knn(train[,-1], test[,-1], cl = train$Category, k=opt_k$k)
+cm_knn = confusionMatrix(predict_knn, test$Category)
+cm_knn
+```
+
+  3.3 SVM (support vector machine)
+```{r}
+model_svm <- svm(Category~., data=train, kernel = "radial", gamma=0.02, cost=29)
+
+predict_svm <- predict(model_svm, test)
+
+cm_svm = confusionMatrix(predict_svm, test$Category)
+cm_svm
+```
+    3.3.1 Fine tuning SVM model
+    *How can I paste the subtitle in?*
+```{r}
+gamma <- seq(0,0.1,0.005)
+cost <- 2^(0:5)
+parms <- expand.grid(cost=cost, gamma=gamma)
+
+acc_test <- numeric()
+accuracy1 <- NULL; accuracy2 <- NULL
+
+for(i in 1:NROW(parms)){        
+        learn_svm <- svm(Category~., data=train, kernel = "radial", gamma=parms$gamma[i], cost=parms$cost[i])
+
+        pre_svm <- predict(learn_svm, test[,-1])
+
+        accuracy1 <- confusionMatrix(pre_svm, test$Category)
+        print(accuracy1)
+
+        accuracy2[i] <- accuracy1$overall[1]
+        
+        #print(parms$gamma[i])
+        #print(parms$cost[i])
+        #print(accuracy2[i])
+        #print(" ")
+}
+
+
+acc <- data.frame(p= seq(1,NROW(parms)), cnt = accuracy2)
+#acc
+
+opt_p <- subset(acc, cnt==max(cnt))[1,]
+
+sub = paste("Optimal number of parameter is", opt_p, "(accuracy :", opt_p$cnt,") in radial kernel")
+sub
+
+qplot(p, cnt, data=acc, xlab="Number of Parameters",ylab="Accuracy", geom=c("point", "line"), main="Accuracy With Varying Parameters (SVM with radial kernel)") 
+```
+  
+  3.4 Decision Tree
+    *To-do(?): Do decision trees need tuning?*
+```{r}
+model_dt <- rpart(Category~., data = train, method = "anova", control = rpart.control(minsplit = 2, cp=0.001))
+
+predict_dt <- as.factor(as.numeric(predict(model_dt, test))-1)
+
+cm_dt = confusionMatrix(predict_dt, test$Category)
+cm_dt
+```
+  
+  3.5 Random Forest
+  *To-do(?): Do random forests need tuning?*
+```{r}
+
+model_rf = randomForest(Category~., data=train, ntree=500, proximity=T, importance=T)
+
+predict_rf = predict(model_rf, test[,-1])
+
+cm_rf = confusionMatrix(predict_rf, test$Category)
+cm_rf
+```
+  *Also try a gradient boosting or naive bayes if you have the time*
+  
+  
+Step 4: Choosing the best model
+  4.1 Just pick the one with highest accuracy for the given training/test sets (noooo fourfold plots dont work bec I have 4 categories instead of 2)
+```{r}
+# col <- c("#ed3b3b", "#0099ff")
+# #par(mfrow=c(3,4))
+# 
+
+mosaic(cm_mlr$table, shade=TRUE, main = "A Mosaic Plot") 
+
+# fourfoldplot(cm_mlr$table, color = col, conf.level = 0, margin = 1, main=paste("Multinomial Regression (",round(cm_mlr$overall[1]*100),"%)",sep=""))
+# 
+# fourfoldplot(cm_lda$table, color = col, conf.level = 0, margin = 1, main=paste("LDA (",round(cm_lda$overall[1]*100),"%)",sep=""))
+# 
+# fourfoldplot(cm_knn$table, color = col, conf.level = 0, margin = 1, main=paste("kNN (",round(cm_knn$overall[1]*100),"%)",sep=""))
+# 
+# fourfoldplot(cm_svm$table, color = col, conf.level = 0, margin = 1, main=paste("Support Vector Machine (",round(cm_svm$overall[1]*100),"%)",sep=""))
+# 
+# fourfoldplot(cm_dt$table, color = col, conf.level = 0, margin = 1, main=paste("Decision Tree (",round(cm_dt$overall[1]*100),"%)",sep=""))
+# 
+# fourfoldplot(cm_rf$table, color = col, conf.level = 0, margin = 1, main=paste("Random Forest (",round(cm_rf$overall[1]*100),"%)",sep=""))
+
+```
+
+  4.2 Testing all models using K-fold cross validation (k=10)
+    *Remember to update with fine-tuned models here*
+    *Help what in the world happened here, why am I getting all NAs, and the vars aren't even printing in-loop*
+```{r}
+HCV_copy <- HCV[sample(nrow(HCV)),]
+folds <- cut(seq(1,nrow(HCV_copy)),breaks=10,labels=FALSE)
+MSE_mlr <- 0
+MSE_lda <- 0
+MSE_knn <- 0
+MSE_svm <- 0
+MSE_dt <- 0
+MSE_rf <- 0
+
+
+for(i in 1:10){
+  testIndexes <- which(folds==i,arr.ind=TRUE)
+  test <- HCV_copy[testIndexes, ]
+  train <- HCV_copy[-testIndexes, ]
+  
+  model_mlr = multinom(Category~., data=train)
+  predict_mlr = predict(model_mlr, test)
+  
+  model_lda = lda(Category~., data=train)
+  predict_lda = predict(model_lda, data=test)
+  
+  predict_knn = knn(train, test, cl = train$Category, k=5)
+  
+  model_svm <- svm(Category~., data=train, cost=10)
+  predict_svm <- predict(model_svm, test)
+  
+  model_dt <- rpart(Category~., data = train, method = "anova", control = rpart.control(minsplit = 2, cp=0.001))
+  predict_dt <- as.factor(as.numeric(predict(model_dt, test))-1)
+  
+  model_rf = randomForest(Category~., data=train, ntree=500, proximity=T, importance=T)
+  predict_rf = predict(model_rf, test)
+  
+  test$Category = as.numeric(test$Category)
+  predict_mlr = as.numeric(predict_mlr)
+  predict_lda$class = as.numeric(predict_lda$class)
+  predict_knn = as.numeric(predict_knn)
+  predict_svm = as.numeric(predict_svm)
+  predict_dt = as.numeric(predict_dt)
+  predict_rf = as.numeric(predict_rf)
+  
+  MSE_mlr <- MSE_mlr + sum(folds == i)/nrow(HCV_copy) * mean((predict_mlr - test$Category)^2)
+  MSE_lda <- MSE_lda + sum(folds == i)/nrow(HCV_copy) * mean((predict_lda$class - test$Category)^2)
+  MSE_knn <- MSE_knn + sum(folds == i)/nrow(HCV_copy) * mean((predict_knn - test$Category)^2)
+  MSE_svm <- MSE_svm + sum(folds == i)/nrow(HCV_copy) * mean((predict_svm - test$Category)^2)
+  MSE_dt <- MSE_dt + sum(folds == i)/nrow(HCV_copy) * mean((predict_dt - test$Category)^2)
+  MSE_rf <- MSE_rf + sum(folds == i)/nrow(HCV_copy) * mean((predict_rf - test$Category)^2)
+  
+  MSE_mlr 
+  MSE_lda 
+  MSE_knn 
+  MSE_svm 
+  MSE_dt 
+  MSE_rf 
+}
+
+MSE_mlr 
+MSE_lda 
+MSE_knn 
+MSE_svm 
+MSE_dt 
+MSE_rf 
+```
+
+  
+
+Add a new chunk by clicking the *Insert Chunk* button on the toolbar or by pressing *Ctrl+Alt+I*.
+
+When you save the notebook, an HTML file containing the code and output will be saved alongside it (click the *Preview* button or press *Ctrl+Shift+K* to preview the HTML file).
+
+The preview shows you a rendered HTML copy of the contents of the editor. Consequently, unlike *Knit*, *Preview* does not run any R code chunks. Instead, the output of the chunk when it was last run in the editor is displayed.
